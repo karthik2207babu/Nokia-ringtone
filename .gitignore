@@ -1,0 +1,21 @@
+# datasets and model artifacts (too large for git; use download_*.py / train.py to regenerate)
+datasets/raw/
+datasets/processed/
+backend/checkpoints/
+backend/logs/
+
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
+# editors / OS
+.vscode/
+.DS_Store
+
+# frontend local overrides (see frontend/config.js)
+frontend/config.local.js
+
+# debug artifacts
+backend/debug/

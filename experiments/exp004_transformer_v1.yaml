@@ -1,0 +1,31 @@
+# exp004_transformer_v1.yaml
+#
+# Purpose: Version 2 architecture (Transformer encoder, backend/model/transformer.py).
+#
+# STATUS: NOT STARTED. Per project spec: "Do NOT implement Version 2 until
+# Version 1 is complete and benchmarked." This file is a placeholder for the
+# experiment definition only — no transformer.py exists yet, and this
+# experiment should not be run until exp002/exp003 results are in results.csv.
+
+experiment:
+  id: exp004
+  name: transformer_v1
+  description: >
+    Transformer-encoder replacement for the BiLSTM encoder (decoder strategy
+    TBD — likely also Transformer, pending exp002/exp003 results). Blocked
+    on Version 1 benchmarking per project spec.
+
+dataset:
+  version: TBD
+
+model:
+  architecture: MelodyCorrectorTransformer   # not yet implemented
+  checkpoint: null
+
+training:
+  epochs: 0
+  notes: Blocked — do not run until exp002 and exp003 are complete.
+
+results:
+  status: blocked
+  metrics_csv_row: null

@@ -1,0 +1,30 @@
+# exp001_rule_based_baseline.yaml
+#
+# Purpose: establish the zero-learning floor (training.evaluate.rule_based_correct)
+# that every learned model must beat. No model is trained for this experiment —
+# `evaluate.py --experiment exp001` just runs the baseline over the eval set.
+
+experiment:
+  id: exp001
+  name: rule_based_baseline
+  description: >
+    Octave-quantization-only baseline with no learned correction. Establishes
+    the performance floor for note/duration/contour accuracy and Levenshtein
+    distance that the LSTM and Transformer models are compared against.
+
+dataset:
+  version: v1
+  sources: [nokia_rtttl_archive]   # evaluation-only, per spec
+  samples_per_song: 0               # no augmentation needed, no training
+
+model:
+  architecture: none
+  checkpoint: null
+
+training:
+  epochs: 0
+  notes: Not applicable — rule-based baseline has no trainable parameters.
+
+results:
+  status: pending
+  metrics_csv_row: results.csv#exp001

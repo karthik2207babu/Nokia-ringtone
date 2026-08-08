@@ -1,0 +1,43 @@
+# exp002_lstm_v1.yaml
+#
+# Purpose: first learned model. BiLSTM encoder + attention decoder over
+# factorized tokens, trained on Lakh Clean MIDI only, default hyperparameters
+# from backend/config.py.
+
+experiment:
+  id: exp002
+  name: lstm_v1
+  description: >
+    Baseline learned model: BiLSTM encoder, attention-driven LSTM decoder,
+    factorized pitch/duration/octave/contour output heads. No explicit
+    contour-loss weighting — contour is learned only implicitly via the
+    factorized cross-entropy on the contour head.
+
+dataset:
+  version: v1
+  sources: [lakh_clean_midi]
+  samples_per_song: 50
+  noise_types_per_sample: 3
+
+model:
+  architecture: MelodyCorrectorLSTM
+  embedding_dim: 64
+  hidden_dim: 128
+  num_lstm_layers: 2
+  attention_heads: 4
+  dropout: 0.2
+  checkpoint: backend/checkpoints/exp002_best.pt
+
+training:
+  batch_size: 32
+  learning_rate: 0.001
+  weight_decay: 0.00001
+  max_epochs: 100
+  early_stopping_patience: 10
+  mixed_precision: true
+  random_seed: 42
+  training_time_hours: null   # fill in after running
+
+results:
+  status: pending
+  metrics_csv_row: results.csv#exp002

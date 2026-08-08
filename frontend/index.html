@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<!--
+  frontend/index.html
+
+  Purpose
+  -------
+  Single-page UI for Nokia Melody AI. Uploads a media file to the FastAPI
+  backend's POST /convert endpoint, displays the resulting RTTTL string on a
+  simulated Nokia 3310 LCD screen, and plays it back with an in-browser
+  square-wave synth (no audio assets needed — RTTTL is parsed client-side).
+
+  Dependencies
+  ------------
+  - Web Audio API (native browser)
+  - Google Fonts: Press Start 2P (pixel display face), Inter (UI face)
+
+  Public API
+  ----------
+  None — static HTML/CSS/JS, served as-is or via any static file host.
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Nokia Melody AI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --phone-body: #1c1f1a;
+    --phone-body-edge: #2c2f27;
+    --screen-bg: #c7d3ad;
+    --screen-fg: #2b3a1f;
+    --screen-fg-dim: #5c6b4a;
+    --accent: #8fae3a;
+    --accent-dim: #5c7228;
+    --paper: #eef0e6;
+    --ink: #22261d;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: 'Inter', sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 48px 20px 80px;
+  }
+  h1 {
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    margin: 0 0 4px;
+  }
+  .tagline {
+    color: var(--screen-fg-dim);
+    margin: 0 0 40px;
+    font-size: 15px;
+  }
+  .phone {
+    background: var(--phone-body);
+    border-radius: 28px;
+    padding: 24px 22px 30px;
+    width: 320px;
+    box-shadow: 0 24px 60px -20px rgba(0,0,0,0.5), inset 0 2px 0 var(--phone-body-edge);
+  }
+  .screen {
+    background: var(--screen-bg);
+    border-radius: 6px;
+    padding: 16px 14px;
+    min-height: 150px;
+    font-family: 'Press Start 2P', monospace;
+    font-size: 11px;
+    line-height: 1.9;
+    color: var(--screen-fg);
+    box-shadow: inset 0 0 0 3px #9aa87a, inset 0 4px 12px rgba(0,0,0,0.15);
+    word-break: break-all;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .screen .label { color: var(--screen-fg-dim); font-size: 9px; margin-bottom: 8px; }
+  .screen .rtttl { flex-grow: 1; }
+  .screen .cursor { animation: blink 1s step-end infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  .controls { margin-top: 22px; display: flex; flex-direction: column; gap: 10px; }
+  .dropzone {
+    border: 2px dashed #454a3d;
+    border-radius: 10px;
+    padding: 14px;
+    text-align: center;
+    color: #9aa48a;
+    font-size: 13px;
+    cursor: pointer;
+    transition: border-color 0.15s;
+  }
+  .dropzone:hover, .dropzone.drag { border-color: var(--accent); color: var(--accent); }
+  input[type="file"] { display: none; }
+
+  button {
+    font-family: 'Inter', sans-serif;
+    font-weight: 600;
+    font-size: 14px;
+    border: none;
+    border-radius: 999px;
+    padding: 12px 0;
+    cursor: pointer;
+    transition: transform 0.1s, background 0.15s;
+  }
+  button:active { transform: scale(0.97); }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-primary { background: var(--accent); color: #14180d; }
+  .btn-primary:hover:not(:disabled) { background: #a2c94a; }
+  .btn-secondary { background: #33372b; color: var(--paper); }
+  .btn-secondary:hover:not(:disabled) { background: #404534; }
+  .row { display: flex; gap: 10px; }
+  .row button { flex: 1; }
+
+  .progress-track {
+    height: 6px;
+    border-radius: 3px;
+    background: #33372b;
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.15s ease-out;
+  }
+
+  footer { margin-top: 28px; color: #9aa48a; font-size: 12px; text-align: center; max-width: 320px; }
+</style>
+</head>
+<body>
+
+  <h1>Nokia Melody AI</h1>
+  <p class="tagline">Compress any song into an authentic Nokia ringtone.</p>
+
+  <div class="phone">
+    <div class="screen">
+      <div>
+        <div class="label" id="statusLabel">READY</div>
+        <div class="rtttl" id="rtttlDisplay">Upload a track<span class="cursor">_</span></div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <label class="dropzone" id="dropzone" for="fileInput">Tap to choose a file (MP4 / WAV / MP3)</label>
+      <input type="file" id="fileInput" accept="audio/*,video/mp4" />
+
+      <button class="btn-primary" id="convertBtn" disabled>Convert</button>
+      <div class="progress-track" id="progressTrack" style="display:none;">
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
+      <div class="row">
+        <button class="btn-secondary" id="playBtn" disabled>▶ Play</button>
+        <button class="btn-secondary" id="stopBtn" disabled>■ Stop</button>
+      </div>
+      <div class="row">
+        <button class="btn-secondary" id="copyBtn" disabled>⧉ Copy</button>
+        <button class="btn-secondary" id="downloadBtn" disabled>⇩ Save .txt</button>
+      </div>
+    </div>
+  </div>
+
+  <footer id="apiFooter">POST /convert · rendered entirely client-side, no audio assets</footer>
+
+  <script src="config.js"></script>
+
+<script>
+  const fileInput = document.getElementById('fileInput');
+  const dropzone = document.getElementById('dropzone');
+  const convertBtn = document.getElementById('convertBtn');
+  const playBtn = document.getElementById('playBtn');
+  const stopBtn = document.getElementById('stopBtn');
+  const copyBtn = document.getElementById('copyBtn');
+  const downloadBtn = document.getElementById('downloadBtn');
+  const statusLabel = document.getElementById('statusLabel');
+  const rtttlDisplay = document.getElementById('rtttlDisplay');
+  const progressTrack = document.getElementById('progressTrack');
+  const progressFill = document.getElementById('progressFill');
+  const apiFooter = document.getElementById('apiFooter');
+
+  const API_BASE_URL = (window.NOKIA_MELODY_CONFIG && window.NOKIA_MELODY_CONFIG.API_BASE_URL) || '';
+  apiFooter.textContent = `POST ${API_BASE_URL}/convert · rendered entirely client-side, no audio assets`;
+
+  let selectedFile = null;
+  let currentRtttl = null;
+  let audioCtx = null;
+  let activeOscillators = [];
+
+  fileInput.addEventListener('change', () => {
+    selectedFile = fileInput.files[0] || null;
+    dropzone.textContent = selectedFile ? selectedFile.name : 'Tap to choose a file (MP4 / WAV / MP3)';
+    convertBtn.disabled = !selectedFile;
+  });
+
+  function resetProgress() {
+    progressTrack.style.display = 'block';
+    progressFill.style.width = '0%';
+  }
+
+  // Structured pipeline errors come back as {stage, message, details} — see
+  // backend/errors.py. Show exactly which stage failed rather than a raw
+  // HTTP status, per review item #2.
+  function showStagedError(payload) {
+    statusLabel.textContent = `ERROR — ${payload.stage || 'unknown stage'}`;
+    rtttlDisplay.textContent = payload.details
+      ? `${payload.message}: ${payload.details}`
+      : (payload.message || 'Conversion failed');
+  }
+
+  convertBtn.addEventListener('click', () => {
+    if (!selectedFile) return;
+    statusLabel.textContent = 'UPLOADING…';
+    rtttlDisplay.innerHTML = 'Listening<span class="cursor">_</span>';
+    convertBtn.disabled = true;
+    playBtn.disabled = true;
+    copyBtn.disabled = true;
+    downloadBtn.disabled = true;
+    resetProgress();
+
+    const form = new FormData();
+    form.append('file', selectedFile);
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${API_BASE_URL}/convert`);
+
+    xhr.upload.addEventListener('progress', (e) => {
+      if (!e.lengthComputable) return;
+      const pct = Math.round((e.loaded / e.total) * 100);
+      progressFill.style.width = `${pct}%`;
+      statusLabel.textContent = pct < 100 ? `UPLOADING… ${pct}%` : 'PROCESSING…';
+    });
+
+    xhr.onload = () => {
+      convertBtn.disabled = false;
+      progressTrack.style.display = 'none';
+      let payload;
+      try { payload = JSON.parse(xhr.responseText); } catch (e) { payload = {}; }
+
+      if (xhr.status === 200 && payload.rtttl) {
+        currentRtttl = payload.rtttl;
+        statusLabel.textContent = 'DONE';
+        rtttlDisplay.textContent = currentRtttl;
+        playBtn.disabled = false;
+        copyBtn.disabled = false;
+        downloadBtn.disabled = false;
+      } else {
+        showStagedError(payload);
+      }
+    };
+
+    xhr.onerror = () => {
+      convertBtn.disabled = false;
+      progressTrack.style.display = 'none';
+      showStagedError({
+        stage: 'upload',
+        message: 'Could not reach the backend',
+        details: `Check that it's running at ${API_BASE_URL || '(same origin)'} — see frontend/config.js`,
+      });
+    };
+
+    xhr.send(form);
+  });
+
+  // --- Minimal client-side RTTTL parser + square-wave player ---
+  const PITCH_SEMITONES = { c: 0, 'c#': 1, d: 2, 'd#': 3, e: 4, f: 5, 'f#': 6, g: 7, 'g#': 8, a: 9, 'a#': 10, b: 11 };
+  const NOTE_TOKEN_RE = /^(\d+)?([a-gA-G]#?|[pP])(\.)?(\d)?$/;
+
+  function parseRtttl(rtttl) {
+    const [, header, body] = rtttl.split(':');
+    const defaults = Object.fromEntries(header.split(',').map(kv => kv.split('=')));
+    const defaultDuration = parseInt(defaults.d || '4', 10);
+    const defaultOctave = parseInt(defaults.o || '6', 10);
+    const tempo = parseInt(defaults.b || '125', 10);
+
+    return body.split(',').map(raw => {
+      const m = raw.trim().match(NOTE_TOKEN_RE);
+      if (!m) return null;
+      const duration = m[1] ? parseInt(m[1], 10) : defaultDuration;
+      const octave = m[4] ? parseInt(m[4], 10) : defaultOctave;
+      const seconds = (60 / tempo) * (4 / duration);
+      if (m[2].toLowerCase() === 'p') return { frequency: 0, seconds };
+      const semitone = PITCH_SEMITONES[m[2].toLowerCase()];
+      const midi = (octave + 1) * 12 + semitone;
+      const frequency = 440 * Math.pow(2, (midi - 69) / 12);
+      return { frequency, seconds };
+    }).filter(Boolean);
+  }
+
+  function playRtttl(rtttl) {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const notes = parseRtttl(rtttl);
+    let t = audioCtx.currentTime;
+
+    notes.forEach(({ frequency, seconds }) => {
+      if (frequency > 0) {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'square';
+        osc.frequency.value = frequency;
+        gain.gain.setValueAtTime(0.15, t);
+        gain.gain.setValueAtTime(0.0, t + seconds * 0.9);
+        osc.connect(gain).connect(audioCtx.destination);
+        osc.start(t);
+        osc.stop(t + seconds);
+        activeOscillators.push(osc);
+      }
+      t += seconds;
+    });
+  }
+
+  playBtn.addEventListener('click', () => {
+    if (!currentRtttl) return;
+    playRtttl(currentRtttl);
+    stopBtn.disabled = false;
+  });
+
+  stopBtn.addEventListener('click', () => {
+    activeOscillators.forEach(osc => { try { osc.stop(); } catch (e) {} });
+    activeOscillators = [];
+    stopBtn.disabled = true;
+  });
+
+  copyBtn.addEventListener('click', async () => {
+    if (!currentRtttl) return;
+    try {
+      await navigator.clipboard.writeText(currentRtttl);
+      const original = copyBtn.textContent;
+      copyBtn.textContent = '✓ Copied';
+      setTimeout(() => { copyBtn.textContent = original; }, 1200);
+    } catch (e) {
+      // clipboard API can be blocked (insecure context, permissions); fail quietly
+    }
+  });
+
+  downloadBtn.addEventListener('click', () => {
+    if (!currentRtttl) return;
+    const blob = new Blob([currentRtttl], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(selectedFile && selectedFile.name.replace(/\.[^/.]+$/, '')) || 'melody'}.rtttl.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+</script>
+</body>
+</html>

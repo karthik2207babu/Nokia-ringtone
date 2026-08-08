@@ -1,0 +1,44 @@
+# exp003_lstm_with_contour.yaml
+#
+# Purpose: same architecture as exp002, but trained on Lakh + NES-MDB
+# (NES-MDB's monophonic chiptune style is a closer stylistic match to Nokia
+# hardware) and evaluated with extra emphasis on contour accuracy, since
+# contour preservation is what the ear notices most in a compressed melody.
+
+experiment:
+  id: exp003
+  name: lstm_with_contour
+  description: >
+    Same MelodyCorrectorLSTM architecture as exp002, extended training data
+    (Lakh + NES-MDB) to bias the model toward simpler, more Nokia-like
+    melodic shapes. Evaluation adds a dedicated contour-accuracy breakdown
+    per noise type to see which corruptions the model handles worst.
+
+dataset:
+  version: v2
+  sources: [lakh_clean_midi, nes_music_database]
+  samples_per_song: 75
+  noise_types_per_sample: 3
+
+model:
+  architecture: MelodyCorrectorLSTM
+  embedding_dim: 64
+  hidden_dim: 128
+  num_lstm_layers: 2
+  attention_heads: 4
+  dropout: 0.2
+  checkpoint: backend/checkpoints/exp003_best.pt
+
+training:
+  batch_size: 32
+  learning_rate: 0.001
+  weight_decay: 0.00001
+  max_epochs: 100
+  early_stopping_patience: 10
+  mixed_precision: true
+  random_seed: 42
+  training_time_hours: null
+
+results:
+  status: pending
+  metrics_csv_row: results.csv#exp003
