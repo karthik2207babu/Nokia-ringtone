@@ -35,6 +35,7 @@ from pathlib import Path
 
 class NoteDuration(Enum):
     """Legal RTTTL note durations, expressed as denominators of a whole note."""
+
     WHOLE = 1
     HALF = 2
     QUARTER = 4
@@ -46,6 +47,7 @@ class NoteDuration(Enum):
 @dataclass(frozen=True)
 class NokiaConstraints:
     """Hardware constraints of classic Nokia RTTTL ringtones."""
+
     min_octave: int = 4
     max_octave: int = 7
     min_tempo: int = 25
@@ -53,21 +55,17 @@ class NokiaConstraints:
     default_tempo: int = 125
     default_octave: int = 6
     legal_durations: tuple[NoteDuration, ...] = tuple(NoteDuration)
-    max_melody_notes: int = 64  # practical cap for a pleasant, playable ringtone
+    max_melody_notes: int = 64
 
     def is_valid_octave(self, octave: int) -> bool:
-        """Check whether an octave falls within Nokia hardware range.
-
-        Example:
-            >>> NokiaConstraints().is_valid_octave(6)
-            True
-        """
+        """Check whether an octave falls within Nokia hardware range."""
         return self.min_octave <= octave <= self.max_octave
 
 
 @dataclass(frozen=True)
 class PathConfig:
     """Filesystem layout for raw data, processed data, checkpoints, and logs."""
+
     project_root: Path = Path(__file__).resolve().parent.parent
     raw_data_dir: Path = field(init=False)
     processed_data_dir: Path = field(init=False)
@@ -76,42 +74,65 @@ class PathConfig:
     experiments_dir: Path = field(init=False)
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "raw_data_dir", self.project_root / "datasets" / "raw")
-        object.__setattr__(self, "processed_data_dir", self.project_root / "datasets" / "processed")
-        object.__setattr__(self, "checkpoints_dir", self.project_root / "backend" / "checkpoints")
-        object.__setattr__(self, "logs_dir", self.project_root / "backend" / "logs")
-        object.__setattr__(self, "experiments_dir", self.project_root / "experiments")
+        object.__setattr__(
+            self,
+            "raw_data_dir",
+            self.project_root / "datasets" / "raw",
+        )
+        object.__setattr__(
+            self,
+            "processed_data_dir",
+            self.project_root / "datasets" / "processed",
+        )
+        object.__setattr__(
+            self,
+            "checkpoints_dir",
+            self.project_root / "backend" / "checkpoints",
+        )
+        object.__setattr__(
+            self,
+            "logs_dir",
+            self.project_root / "backend" / "logs",
+        )
+        object.__setattr__(
+            self,
+            "experiments_dir",
+            self.project_root / "experiments",
+        )
 
     def ensure_dirs(self) -> None:
-        """Create all configured directories if they don't already exist.
-
-        Example:
-            >>> PathConfig().ensure_dirs()
-        """
-        for d in (self.raw_data_dir, self.processed_data_dir,
-                  self.checkpoints_dir, self.logs_dir, self.experiments_dir):
+        """Create all configured directories if they do not already exist."""
+        for d in (
+            self.raw_data_dir,
+            self.processed_data_dir,
+            self.checkpoints_dir,
+            self.logs_dir,
+            self.experiments_dir,
+        ):
             d.mkdir(parents=True, exist_ok=True)
 
 
 @dataclass(frozen=True)
 class AudioConfig:
     """Parameters for audio extraction and pitch detection."""
+
     sample_rate: int = 22050
     hop_length: int = 512
     frame_length: int = 2048
-    fmin_hz: float = 65.4     # ~C2, lower bound of pitch tracking
-    fmax_hz: float = 2093.0   # ~C7, upper bound of pitch tracking
+    fmin_hz: float = 65.4
+    fmax_hz: float = 2093.0
     silence_threshold_db: float = -40.0
-    pitch_extractor: str = "autocorrelation"  # "autocorrelation" | "crepe" | "basic_pitch"
+    pitch_extractor: str = "autocorrelation"
 
 
 @dataclass(frozen=True)
 class ModelConfig:
     """Bidirectional LSTM + attention architecture hyperparameters (v1)."""
-    pitch_vocab_size: int = 12        # chromatic pitch classes
+
+    pitch_vocab_size: int = 12
     duration_vocab_size: int = len(NoteDuration)
-    octave_vocab_size: int = 4        # spans NokiaConstraints octave range
-    contour_vocab_size: int = 3       # up / down / same
+    octave_vocab_size: int = 4
+    contour_vocab_size: int = 3
     embedding_dim: int = 64
     hidden_dim: int = 128
     num_lstm_layers: int = 2
@@ -122,7 +143,10 @@ class ModelConfig:
 @dataclass(frozen=True)
 class TrainingConfig:
     """Optimizer, scheduler, and training-loop hyperparameters."""
-    batch_size: int = 32
+
+    # Reduced from 32 because the decoder performs attention at every output
+    # timestep and memory scales with the padded sequence length in a batch.
+    batch_size: int = 2
     learning_rate: float = 1e-3
     weight_decay: float = 1e-5
     max_epochs: int = 100
@@ -137,7 +161,8 @@ class TrainingConfig:
 
 @dataclass(frozen=True)
 class Config:
-    """Aggregate configuration injected into every pipeline stage."""
+    """Aggregate dataclass injected into every pipeline stage."""
+
     paths: PathConfig = field(default_factory=PathConfig)
     audio: AudioConfig = field(default_factory=AudioConfig)
     nokia: NokiaConstraints = field(default_factory=NokiaConstraints)
@@ -146,13 +171,7 @@ class Config:
 
 
 def get_default_config() -> Config:
-    """Return the single source of truth default configuration.
-
-    Example:
-        >>> cfg = get_default_config()
-        >>> cfg.nokia.default_tempo
-        125
-    """
+    """Return the single source of truth for project defaults."""
     return Config()
 
 
@@ -161,8 +180,13 @@ if __name__ == "__main__":
     assert cfg.nokia.is_valid_octave(cfg.nokia.default_octave)
     assert cfg.model.duration_vocab_size == 6
     assert cfg.training.random_seed == 42
+    assert cfg.training.batch_size == 2
 
     cfg.paths.ensure_dirs()
-    print(f"Config OK — project root: {cfg.paths.project_root}")
-    print(f"Nokia range: octave [{cfg.nokia.min_octave}-{cfg.nokia.max_octave}], "
-          f"tempo [{cfg.nokia.min_tempo}-{cfg.nokia.max_tempo}] bpm")
+    print(f"config.py OK — project root: {cfg.paths.project_root}")
+    print(
+        f"Nokia range: octave [{cfg.nokia.min_octave}-{cfg.nokia.max_octave}], "
+        f"tempo [{cfg.nokia.min_tempo}-{cfg.nokia.max_tempo}] bpm"
+    )
+    print(f"Max melody notes: {cfg.nokia.max_melody_notes}")
+    print(f"Training batch size: {cfg.training.batch_size}")
