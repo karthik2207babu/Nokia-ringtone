@@ -6,62 +6,93 @@ Purpose
 CLI entry point for the dataset-generation stage: walks a directory of raw
 MIDI files (Lakh / MAESTRO / NES-MDB, already downloaded), loads each as a
 canonical Melody, and writes tokenized (noisy, clean) pair shards to
-datasets/processed/ via dataset_builder.
+datasets/processed/ via dataset_builder. Runs across a process pool since
+this stage is pure CPU/disk work — a GPU sits idle for it regardless of
+what's available, so parallelizing across CPU cores is what actually speeds
+it up (default: one worker per core).
 
 Dependencies
 ------------
-- argparse, pathlib, logging
+- argparse, logging, os, pathlib
+- concurrent.futures (ProcessPoolExecutor)
 - backend.config (get_default_config)
 - backend.utils.midi (load_melody)
-- backend.dataset_builder (build_dataset)
+- backend.dataset_builder (build_pairs, save_pairs)
 
 Public API
 ----------
-- preprocess() : Path, Path, int -> int, programmatic entry point
+- preprocess() : Path, Path, int, float, int -> int, programmatic entry point
 - main()        : CLI entry point (python -m backend.training.preprocess ...)
 
 CLI
 ---
-python preprocess.py --raw-dir datasets/raw/lakh --out-dir datasets/processed --samples-per-song 50
+python preprocess.py --raw-dir datasets/raw/lakh --out-dir datasets/processed --samples-per-song 50 --workers 8
 """
 
 from __future__ import annotations
 
 import argparse
 import logging
+import os
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 from backend.config import get_default_config
-from backend.dataset_builder import build_dataset
+from backend.dataset_builder import build_pairs, save_pairs
 from backend.utils.midi import load_melody
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 logger = logging.getLogger(__name__)
 
 
-def preprocess(raw_dir: Path, out_dir: Path, samples_per_song: int = 50, real_fraction: float = 0.0) -> int:
-    """Load every .mid/.midi file under raw_dir and build a tokenized dataset.
+def _process_one(args: tuple[Path, Path, int, float]) -> tuple[str, int]:
+    """Worker unit: load one MIDI file, build its training pairs, save its
+    shard — entirely self-contained so only a (name, pair_count) tuple needs
+    to cross the process boundary, not the melody/tensor data itself. Must
+    stay a top-level function so ProcessPoolExecutor can pickle it.
+    """
+    path, out_dir, samples_per_song, real_fraction = args
+    try:
+        melody = load_melody(path)
+        pairs = build_pairs(melody, n_samples=samples_per_song, real_fraction=real_fraction)
+        save_pairs(pairs, out_dir / f"{melody.name or path.stem}.pt")
+        return melody.name or path.stem, len(pairs)
+    except Exception as exc:  # noqa: BLE001 — one bad file must not kill the run
+        return f"SKIP:{path.name}: {exc}", 0
+
+
+def preprocess(raw_dir: Path, out_dir: Path, samples_per_song: int = 50,
+                real_fraction: float = 0.0, workers: int | None = None) -> int:
+    """Load every .mid/.midi file under raw_dir and build a tokenized dataset,
+    parallelized across `workers` processes (default: os.cpu_count()).
 
     Corrupt or unparsable MIDI files are skipped with a warning rather than
-    crashing the whole preprocessing run. `real_fraction` mixes in real
-    pitch-detector round-trip pairs alongside synthetic ones — see
-    dataset_builder.build_pairs and augment_real.py.
+    crashing the whole preprocessing run.
 
     Example:
         >>> preprocess(Path("datasets/raw/lakh"), Path("datasets/processed"))  # doctest: +SKIP
     """
     midi_paths = sorted(list(raw_dir.rglob("*.mid")) + list(raw_dir.rglob("*.midi")))
-    logger.info("Found %d MIDI files under %s", len(midi_paths), raw_dir)
+    n_workers = workers or os.cpu_count() or 1
+    logger.info("Found %d MIDI files under %s — using %d worker processes", len(midi_paths), raw_dir, n_workers)
 
-    melodies = []
-    for path in midi_paths:
-        try:
-            melodies.append(load_melody(path))
-        except Exception as exc:  # noqa: BLE001 — one bad file must not kill the run
-            logger.warning("Skipping %s: %s", path.name, exc)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    tasks = [(path, out_dir, samples_per_song, real_fraction) for path in midi_paths]
 
-    total_pairs = build_dataset(melodies, out_dir, n_samples=samples_per_song, real_fraction=real_fraction)
-    logger.info("Wrote %d training pairs across %d melodies to %s", total_pairs, len(melodies), out_dir)
+    total_pairs, processed, skipped = 0, 0, 0
+    with ProcessPoolExecutor(max_workers=n_workers) as executor:
+        for i, (name, n_pairs) in enumerate(executor.map(_process_one, tasks, chunksize=16), start=1):
+            if name.startswith("SKIP:"):
+                logger.warning(name[5:])
+                skipped += 1
+            else:
+                total_pairs += n_pairs
+                processed += 1
+            if i % 1000 == 0:
+                logger.info("  ...%d/%d files done (%d pairs so far)", i, len(midi_paths), total_pairs)
+
+    logger.info("Wrote %d training pairs across %d melodies (%d skipped) to %s",
+                total_pairs, processed, skipped, out_dir)
     return total_pairs
 
 
@@ -74,9 +105,12 @@ def main() -> None:
     parser.add_argument("--real-fraction", type=float, default=0.0,
                          help="Fraction (0-1) of pairs drawn from the real pitch-detector "
                               "round-trip (augment_real.py) instead of synthetic noise.")
+    parser.add_argument("--workers", type=int, default=None,
+                         help="Worker processes (default: os.cpu_count()). This stage is "
+                              "CPU-bound — a GPU does not help here.")
     args = parser.parse_args()
 
-    preprocess(args.raw_dir, args.out_dir, args.samples_per_song, args.real_fraction)
+    preprocess(args.raw_dir, args.out_dir, args.samples_per_song, args.real_fraction, args.workers)
 
 
 if __name__ == "__main__":
